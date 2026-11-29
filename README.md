@@ -35,12 +35,12 @@ When a compatible FAT-formatted TF/microSD card is present at boot, BandiC5:
 
 - mounts the card through the Waveshare BSP
 - creates `/bandic5` on the card if needed
-- selects the first unused numbered session file from `session-0001.csv` through `session-9999.csv`
+- creates the next numbered session after the highest existing canonical `session-NNNN.csv` (from `0001` through `9999`), using exclusive creation so existing logs are not overwritten
 - logs one CSV row for every AP observed in every completed scan
 - flushes and syncs the file every three scans
 - shows a compact storage badge on the dashboard:
   - `SD` in green: logging active
-  - `--` in gray: no usable card at boot
+  - `--` in gray: no usable card
   - `!!` in red: logging failed after mount/startup
 - continues scanning normally when storage is unavailable
 
@@ -58,9 +58,6 @@ Example:
 
 The logger uses monotonic milliseconds since boot because this board has no configured real-time clock or network time source. Future GNSS support can add absolute time and position without replacing the basic per-AP record format.
 
-Hot insertion/removal is not supported yet. Card state is established at boot, and runtime write/flush failures move the storage indicator to the error state.
-
-
 ### TF hot-plug recovery
 
 Starting with **v0.2.5 SD HOTPLUG**, storage can recover after card removal and reinsertion:
@@ -73,7 +70,9 @@ Starting with **v0.2.5 SD HOTPLUG**, storage can recover after card removal and 
 - a missing/unmountable card shows gray `--`
 - a mounted card with a filesystem/open failure remains red `!!`
 
-Because the board exposes no card-detect GPIO through the current Waveshare BSP, hot-plug detection is software-driven from I/O failure plus periodic remount attempts.
+Because the board exposes no card-detect GPIO through the current Waveshare BSP, hot-plug detection is software-driven from I/O failure plus periodic remount attempts. The retry interval is five seconds, but detection and recovery can take longer during scanning or storage I/O. Reinsertion starts a new session rather than reopening the previous CSV.
+
+Session numbers are not recycled to fill gaps. If `session-9999.csv` is present, the session namespace is exhausted. Archive existing logs to another location and verify the backup before preparing an empty logging directory or another card. The device does not automatically overwrite older sessions.
 
 ## Phone OTA updates
 
@@ -230,7 +229,7 @@ Session metadata is available from:
 
 `/logs.json`
 
-CSV files are streamed in small chunks rather than loaded into RAM.
+CSV files are streamed in small chunks rather than loaded into RAM. On the v0.4.6 RC, the download handler may return HTTP 503 when a scan is waiting or the radio mutex cannot be acquired within one second; this is a busy response, not proof of a missing or corrupt CSV. The active session or unavailable storage can return HTTP 409. See the open [v0.4.7 download-arbitration candidate](https://github.com/danielbrownjr/BandiC5/pull/6) for the proposed starvation fix; physical validation remains pending.
 
 
 ### Mobile CSV download framing
